@@ -13,13 +13,23 @@ st.set_page_config(
     layout="centered",
 )
 
-# 2. Gemini-Inspired Iridescent CSS & Layout
+# 2. Initialize Navigation & Session State
+if "page" not in st.session_state:
+    st.session_state.page = "auth"
+if "api_key" not in st.session_state:
+    st.session_state.api_key = ""
+
+def get_gemini_client(key: str):
+    if key.startswith("AQ."):
+        return genai.Client(vertexai=True, api_key=key)
+    return genai.Client(api_key=key)
+
+# 3. Gemini-Inspired Iridescent CSS & Smooth Page Transitions
 st.markdown(
     """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
 
-/* Deep Obsidian Backdrop with Subtle Gemini Ambient Glows */
 .stApp {
     background-color: #0B0D13;
     background-image:
@@ -35,6 +45,15 @@ st.markdown(
 
 header[data-testid="stHeader"] { background: transparent; }
 #MainMenu, footer { visibility: hidden; }
+
+/* Smooth Page Fade-In Animation */
+@keyframes pageFadeIn {
+    0% { opacity: 0; transform: translateY(14px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+.block-container {
+    animation: pageFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 /* Left-Aligned Brand Header */
 .brand-header {
@@ -93,8 +112,8 @@ header[data-testid="stHeader"] { background: transparent; }
     background: rgba(22, 26, 38, 0.72);
     border: 1px solid rgba(155, 114, 203, 0.22);
     border-radius: 16px;
-    padding: 1.15rem 1.35rem;
-    margin-bottom: 0.85rem;
+    padding: 1.2rem 1.4rem;
+    margin-bottom: 0.95rem;
     backdrop-filter: blur(12px);
 }
 .card-label {
@@ -106,7 +125,30 @@ header[data-testid="stHeader"] { background: transparent; }
     background: linear-gradient(90deg, #4285F4, #9B72CB, #D96570);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.35rem;
+}
+
+/* Active Session Status Bar on Scanner Page */
+.session-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.7rem 1.1rem;
+    border-radius: 12px;
+    background: rgba(66, 133, 244, 0.10);
+    border: 1px solid rgba(66, 133, 244, 0.30);
+    margin-bottom: 1rem;
+    font-size: 0.84rem;
+    color: #CBD5E1;
+}
+.status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #34D399;
+    box-shadow: 0 0 8px #34D399;
+    margin-right: 8px;
 }
 
 /* Inputs & Uploader */
@@ -150,6 +192,19 @@ div.stButton > button[kind="primary"]:hover {
     box-shadow: 0 12px 32px rgba(217, 101, 112, 0.45) !important;
 }
 
+/* Secondary Button (Disconnect / Switch Key) */
+div.stButton > button[kind="secondary"] {
+    background: rgba(22, 26, 38, 0.85) !important;
+    border: 1px solid rgba(155, 114, 203, 0.35) !important;
+    border-radius: 10px !important;
+    color: #CBD5E1 !important;
+    font-size: 0.82rem !important;
+}
+div.stButton > button[kind="secondary"]:hover {
+    border-color: #D96570 !important;
+    color: #FFFFFF !important;
+}
+
 /* Image Preview with Gemini Gradient Scanline */
 .preview-frame {
     position: relative;
@@ -189,6 +244,7 @@ div.stButton > button[kind="primary"]:hover {
     justify-content: space-between;
     gap: 1.25rem;
     backdrop-filter: blur(12px);
+    animation: pageFadeIn 0.4s ease-out;
 }
 .verdict-ai {
     background: linear-gradient(135deg, rgba(217, 101, 112, 0.18) 0%, rgba(22, 26, 38, 0.9) 100%);
@@ -230,7 +286,7 @@ div.stButton > button[kind="primary"]:hover {
     unsafe_allow_html=True,
 )
 
-# 3. Custom Deepfake Detection SVG Logo (Split Organic vs. AI Wireframe Face + Gemini Sparkle)
+# 4. Shared Left-Aligned Brand Header
 DEEPFAKE_LOGO_SVG = (
     '<svg width="68" height="68" viewBox="0 0 68 68" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">'
     '<defs>'
@@ -240,29 +296,23 @@ DEEPFAKE_LOGO_SVG = (
     '<stop offset="100%" stop-color="#D96570"/>'
     '</linearGradient>'
     '</defs>'
-    # Outer Viewfinder Brackets
     '<path d="M16 6H10C7.79 6 6 7.79 6 10V16" stroke="url(#geminiGrad)" stroke-width="2.5" stroke-linecap="round"/>'
     '<path d="M52 6H58C60.21 6 62 7.79 62 10V16" stroke="url(#geminiGrad)" stroke-width="2.5" stroke-linecap="round"/>'
     '<path d="M16 62H10C7.79 62 6 60.21 6 58V52" stroke="url(#geminiGrad)" stroke-width="2.5" stroke-linecap="round"/>'
     '<path d="M52 62H58C60.21 62 62 60.21 62 58V52" stroke="url(#geminiGrad)" stroke-width="2.5" stroke-linecap="round"/>'
-    # Left Half: Organic Real Face Contour
     '<path d="M34 14C23.5 14 17 21.5 17 32C17 43.5 23.8 52 34 54" stroke="#4285F4" stroke-width="2.4" stroke-linecap="round"/>'
     '<circle cx="26" cy="30" r="2.2" fill="#4285F4"/>'
     '<path d="M27 42C29.2 44 31.5 44.8 34 44.8" stroke="#4285F4" stroke-width="2.2" stroke-linecap="round"/>'
-    # Right Half: Synthetic AI Pixel/Mesh Grid Face (Deepfake Indicator)
     '<path d="M34 14C44.5 14 51 21.5 51 32C51 43.5 44.2 52 34 54" stroke="#D96570" stroke-width="2.4" stroke-dasharray="3.5 3" stroke-linecap="round"/>'
     '<rect x="39.5" y="27.8" width="4.4" height="4.4" rx="1" stroke="#D96570" stroke-width="1.8"/>'
     '<line x1="34" y1="22" x2="48" y2="22" stroke="#9B72CB" stroke-width="1.3" stroke-opacity="0.7"/>'
     '<line x1="34" y1="36" x2="49" y2="36" stroke="#D96570" stroke-width="1.3" stroke-opacity="0.7"/>'
     '<path d="M34 44.8H40L42 42.5" stroke="#D96570" stroke-width="2" stroke-linecap="round"/>'
-    # Center Vertical Forensic Scan Divider
     '<line x1="34" y1="10" x2="34" y2="58" stroke="url(#geminiGrad)" stroke-width="2"/>'
-    # Gemini 4-Point Sparkle Badge (Top-Right)
     '<path d="M53 11C53 14.5 54.5 16 58 16C54.5 16 53 17.5 53 21C53 17.5 51.5 16 48 16C51.5 16 53 14.5 53 11Z" fill="url(#geminiGrad)"/>'
     '</svg>'
 )
 
-# Left-Aligned Brand Header
 st.markdown(
     f'<div class="brand-header">'
     f'{DEEPFAKE_LOGO_SVG}'
@@ -277,80 +327,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 4. Schema Definition
 class Verdict(BaseModel):
     is_ai_generated: bool
     confidence: int
-
-# 5. BYOK Authentication Card
-st.markdown(
-    '<div class="glass-card">'
-    '<div class="card-label">01 // Session Authentication</div>'
-    '<div style="font-size: 0.88rem; color: #CBD5E1;">'
-    'Enter your personal Google Gemini API key. Your key stays strictly in your active browser session and is never stored.'
-    '</div>'
-    '</div>',
-    unsafe_allow_html=True,
-)
-
-user_api_key = st.text_input(
-    "Gemini API Key",
-    type="password",
-    placeholder="AIza... or AQ...",
-    label_visibility="collapsed",
-).strip()
-
-if not user_api_key:
-    st.markdown(
-        '<div class="feature-grid">'
-        '<div class="feature-item">'
-        '<div style="font-size: 1.25rem;">🎭</div>'
-        '<h4>Deepfake Detection</h4>'
-        '<p>Flags synthetic faces &amp; GAN edits</p>'
-        '</div>'
-        '<div class="feature-item">'
-        '<div style="font-size: 1.25rem;">🔐</div>'
-        '<h4>Zero-Storage BYOK</h4>'
-        '<p>Runs directly on your own API quota</p>'
-        '</div>'
-        '<div class="feature-item">'
-        '<div style="font-size: 1.25rem;">✦</div>'
-        '<h4>Gemini Forensics</h4>'
-        '<p>Pixel &amp; lighting physics reasoning</p>'
-        '</div>'
-        '</div>'
-        '<p style="text-align:left; margin-top: 1.1rem; font-size: 0.85rem; color: #9AA0A6;">'
-        'Need a free API key? Generate one in seconds at '
-        '<a href="https://aistudio.google.com/apikey" target="_blank" style="color: #9B72CB; text-decoration: none; font-weight: 600;">'
-        'Google AI Studio &rarr;'
-        '</a>'
-        '</p>',
-        unsafe_allow_html=True,
-    )
-    st.stop()
-
-# Initialize Gemini Client with User's Key
-if user_api_key.startswith("AQ."):
-    client = genai.Client(vertexai=True, api_key=user_api_key)
-else:
-    client = genai.Client(api_key=user_api_key)
-
-# 6. Media Upload Section
-st.markdown(
-    '<div class="glass-card" style="margin-top: 0.8rem;">'
-    '<div class="card-label">02 // Target Media Upload</div>'
-    '<div style="font-size: 0.88rem; color: #CBD5E1;">'
-    'Upload an image (JPG, PNG, or WEBP) to inspect for deepfake manipulation or synthetic generation.'
-    '</div>'
-    '</div>',
-    unsafe_allow_html=True,
-)
-
-uploaded_file = st.file_uploader(
-    "Upload image",
-    type=["jpg", "jpeg", "png", "webp"],
-    label_visibility="collapsed",
-)
 
 def image_to_base64(img: Image.Image) -> str:
     buffered = BytesIO()
@@ -372,75 +351,179 @@ def render_confidence_ring(confidence: int, color: str) -> str:
         f'</svg>'
     )
 
-if uploaded_file is not None:
-    image = Image.open(uploaded_file)
-    img_b64 = image_to_base64(image)
-
+# ==========================================
+# PAGE 1: AUTHENTICATION PAGE
+# ==========================================
+if st.session_state.page == "auth":
     st.markdown(
-        f'<div class="preview-frame">'
-        f'<img src="data:image/jpeg;base64,{img_b64}" alt="Target Media"/>'
-        f'<div class="scan-overlay"></div>'
-        f'</div>',
+        '<div class="glass-card">'
+        '<div class="card-label">Step 1 of 2 // API Key Authentication</div>'
+        '<div style="font-size: 0.92rem; color: #CBD5E1; line-height: 1.5;">'
+        'Connect your personal Google Gemini API key to unlock the forensic workspace. '
+        'Your key stays strictly in memory for this session and is never saved to disk.'
+        '</div>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
-    if st.button("Run Forensic Scan", type="primary", use_container_width=True):
-        with st.spinner("Scanning facial geometry, frequency patterns, and lighting physics..."):
-            try:
-                prompt = (
-                    "Analyze this image to determine if it is AI-generated or a real camera photo. "
-                    "Do NOT flag an image as AI-generated merely because it has beauty smoothing, "
-                    "portrait blur, color filters, or social media compression. Only mark "
-                    "is_ai_generated as true if there are genuine synthetic generation or deepfake artifacts."
-                )
-                response = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=[image, prompt],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=Verdict,
-                        temperature=0.1,
-                    ),
-                )
-                result = Verdict.model_validate_json(response.text)
+    key_input = st.text_input(
+        "Gemini API Key",
+        type="password",
+        placeholder="Paste your Gemini API Key (AIza... or AQ...)",
+        label_visibility="collapsed",
+    ).strip()
 
-                if result.is_ai_generated:
-                    ring_svg = render_confidence_ring(result.confidence, "#D96570")
-                    st.markdown(
-                        f'<div class="verdict-card verdict-ai">'
-                        f'<div>'
-                        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#FCA5A5; letter-spacing:0.08em;">'
-                        f'FORENSIC VERDICT // SYNTHETIC OR DEEPFAKE DETECTED'
-                        f'</div>'
-                        f'<div style="font-size:1.55rem; font-weight:700; color:#FEF2F2; margin:0.2rem 0;">'
-                        f'AI-GENERATED'
-                        f'</div>'
-                        f'<div style="font-size:0.86rem; color:#CBD5E1;">'
-                        f'Structural or textural anomalies consistent with generative synthesis were identified.'
-                        f'</div>'
-                        f'</div>'
-                        f'<div>{ring_svg}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+    if st.button("Authenticate & Enter Studio →", type="primary", use_container_width=True):
+        if not key_input:
+            st.warning("Please paste your Gemini API key before continuing.")
+        else:
+            with st.spinner("Verifying Gemini API key..."):
+                try:
+                    test_client = get_gemini_client(key_input)
+                    test_client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents="Reply with OK",
+                        config=types.GenerateContentConfig(max_output_tokens=5),
                     )
-                else:
-                    ring_svg = render_confidence_ring(result.confidence, "#4285F4")
-                    st.markdown(
-                        f'<div class="verdict-card verdict-real">'
-                        f'<div>'
-                        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#93C5FD; letter-spacing:0.08em;">'
-                        f'FORENSIC VERDICT // ORGANIC CAPTURE'
-                        f'</div>'
-                        f'<div style="font-size:1.55rem; font-weight:700; color:#EFF6FF; margin:0.2rem 0;">'
-                        f'NOT AI-GENERATED'
-                        f'</div>'
-                        f'<div style="font-size:0.86rem; color:#CBD5E1;">'
-                        f'No synthetic generation or deepfake artifacts detected; consistent with authentic photography.'
-                        f'</div>'
-                        f'</div>'
-                        f'<div>{ring_svg}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+                    st.session_state.api_key = key_input
+                    st.session_state.page = "scanner"
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Authentication failed — please check that your key is valid. Details: {e}")
+
+    st.markdown(
+        '<div class="feature-grid">'
+        '<div class="feature-item">'
+        '<div style="font-size: 1.25rem;">🎭</div>'
+        '<h4>Deepfake Detection</h4>'
+        '<p>Flags synthetic faces &amp; GAN edits</p>'
+        '</div>'
+        '<div class="feature-item">'
+        '<div style="font-size: 1.25rem;">🔐</div>'
+        '<h4>Zero-Storage BYOK</h4>'
+        '<p>Runs directly on your own API quota</p>'
+        '</div>'
+        '<div class="feature-item">'
+        '<div style="font-size: 1.25rem;">✦</div>'
+        '<h4>Gemini Forensics</h4>'
+        '<p>Pixel &amp; lighting physics reasoning</p>'
+        '</div>'
+        '</div>'
+        '<p style="text-align:left; margin-top: 1.15rem; font-size: 0.85rem; color: #9AA0A6;">'
+        'Don\'t have a key yet? Get one free at '
+        '<a href="https://aistudio.google.com/apikey" target="_blank" style="color: #9B72CB; text-decoration: none; font-weight: 600;">'
+        'Google AI Studio &rarr;'
+        '</a>'
+        '</p>',
+        unsafe_allow_html=True,
+    )
+
+# ==========================================
+# PAGE 2: FORENSIC SCANNER PAGE
+# ==========================================
+elif st.session_state.page == "scanner":
+    masked_key = f"{st.session_state.api_key[:6]}••••{st.session_state.api_key[-4:]}"
+    col_status, col_btn = st.columns([3.5, 1.3])
+    with col_status:
+        st.markdown(
+            f'<div class="session-bar">'
+            f'<div><span class="status-dot"></span><strong>Authenticated Session</strong> &nbsp;|&nbsp; '
+            f'<span style="font-family:\'JetBrains Mono\',monospace; font-size:0.78rem; color:#93C5FD;">{masked_key}</span></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with col_btn:
+        if st.button("← Change Key", type="secondary", use_container_width=True):
+            st.session_state.api_key = ""
+            st.session_state.page = "auth"
+            st.rerun()
+
+    st.markdown(
+        '<div class="glass-card">'
+        '<div class="card-label">Step 2 of 2 // Media Forensic Inspection</div>'
+        '<div style="font-size: 0.9rem; color: #CBD5E1;">'
+        'Upload an image (JPG, PNG, or WEBP) to inspect for deepfake manipulation or synthetic generation.'
+        '</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload image",
+        type=["jpg", "jpeg", "png", "webp"],
+        label_visibility="collapsed",
+    )
+
+    if uploaded_file is not None:
+        image = Image.open(uploaded_file)
+        img_b64 = image_to_base64(image)
+
+        st.markdown(
+            f'<div class="preview-frame">'
+            f'<img src="data:image/jpeg;base64,{img_b64}" alt="Target Media"/>'
+            f'<div class="scan-overlay"></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+        if st.button("Run Forensic Scan", type="primary", use_container_width=True):
+            with st.spinner("Scanning facial geometry, frequency patterns, and lighting physics..."):
+                try:
+                    client = get_gemini_client(st.session_state.api_key)
+                    prompt = (
+                        "Analyze this image to determine if it is AI-generated or a real camera photo. "
+                        "Do NOT flag an image as AI-generated merely because it has beauty smoothing, "
+                        "portrait blur, color filters, or social media compression. Only mark "
+                        "is_ai_generated as true if there are genuine synthetic generation or deepfake artifacts."
                     )
-            except Exception as e:
-                st.error(f"Scan failed — please check that your API key is valid and active. Details: {e}")
+                    response = client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=[image, prompt],
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=Verdict,
+                            temperature=0.1,
+                        ),
+                    )
+                    result = Verdict.model_validate_json(response.text)
+
+                    if result.is_ai_generated:
+                        ring_svg = render_confidence_ring(result.confidence, "#D96570")
+                        st.markdown(
+                            f'<div class="verdict-card verdict-ai">'
+                            f'<div>'
+                            f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#FCA5A5; letter-spacing:0.08em;">'
+                            f'FORENSIC VERDICT // SYNTHETIC OR DEEPFAKE DETECTED'
+                            f'</div>'
+                            f'<div style="font-size:1.55rem; font-weight:700; color:#FEF2F2; margin:0.2rem 0;">'
+                            f'AI-GENERATED'
+                            f'</div>'
+                            f'<div style="font-size:0.86rem; color:#CBD5E1;">'
+                            f'Structural or textural anomalies consistent with generative synthesis were identified.'
+                            f'</div>'
+                            f'</div>'
+                            f'<div>{ring_svg}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        ring_svg = render_confidence_ring(result.confidence, "#4285F4")
+                        st.markdown(
+                            f'<div class="verdict-card verdict-real">'
+                            f'<div>'
+                            f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#93C5FD; letter-spacing:0.08em;">'
+                            f'FORENSIC VERDICT // ORGANIC CAPTURE'
+                            f'</div>'
+                            f'<div style="font-size:1.55rem; font-weight:700; color:#EFF6FF; margin:0.2rem 0;">'
+                            f'NOT AI-GENERATED'
+                            f'</div>'
+                            f'<div style="font-size:0.86rem; color:#CBD5E1;">'
+                            f'No synthetic generation or deepfake artifacts detected; consistent with authentic photography.'
+                            f'</div>'
+                            f'</div>'
+                            f'<div>{ring_svg}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                except Exception as e:
+                    st.error(f"Scan failed — please verify your key quota or try another image. Details: {e}")
