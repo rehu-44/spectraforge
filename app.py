@@ -18,11 +18,20 @@ if "page" not in st.session_state:
     st.session_state.page = "auth"
 if "api_key" not in st.session_state:
     st.session_state.api_key = ""
+if "active_model" not in st.session_state:
+    st.session_state.active_model = "gemini-3.8-flash"
+
+FREE_TIER_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+]
 
 def get_gemini_client(key: str):
-    if key.startswith("AQ."):
-        return genai.Client(vertexai=True, api_key=key)
-    return genai.Client(api_key=key)
+    clean_key = key.strip().strip('"').strip("'")
+    if clean_key.startswith("AQ."):
+        return genai.Client(vertexai=True, api_key=clean_key)
+    return genai.Client(api_key=clean_key)
 
 # 3. Gemini-Inspired Iridescent CSS & Smooth Page Transitions
 st.markdown(
@@ -46,7 +55,6 @@ st.markdown(
 header[data-testid="stHeader"] { background: transparent; }
 #MainMenu, footer { visibility: hidden; }
 
-/* Smooth Page Fade-In Animation */
 @keyframes pageFadeIn {
     0% { opacity: 0; transform: translateY(14px); }
     100% { opacity: 1; transform: translateY(0); }
@@ -128,12 +136,12 @@ header[data-testid="stHeader"] { background: transparent; }
     margin-bottom: 0.35rem;
 }
 
-/* Active Session Status Bar on Scanner Page */
+/* Active Session Status Bar */
 .session-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.7rem 1.1rem;
+    padding: 0.68rem 1.1rem;
     border-radius: 12px;
     background: rgba(66, 133, 244, 0.10);
     border: 1px solid rgba(66, 133, 244, 0.30);
@@ -192,7 +200,7 @@ div.stButton > button[kind="primary"]:hover {
     box-shadow: 0 12px 32px rgba(217, 101, 112, 0.45) !important;
 }
 
-/* Secondary Button (Disconnect / Switch Key) */
+/* Secondary Button */
 div.stButton > button[kind="secondary"] {
     background: rgba(22, 26, 38, 0.85) !important;
     border: 1px solid rgba(155, 114, 203, 0.35) !important;
@@ -286,7 +294,7 @@ div.stButton > button[kind="secondary"]:hover {
     unsafe_allow_html=True,
 )
 
-# 4. Shared Left-Aligned Brand Header
+# 4. Left-Aligned Deepfake Forensics Logo & Header
 DEEPFAKE_LOGO_SVG = (
     '<svg width="68" height="68" viewBox="0 0 68 68" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">'
     '<defs>'
@@ -351,6 +359,26 @@ def render_confidence_ring(confidence: int, color: str) -> str:
         f'</svg>'
     )
 
+def analyze_with_fallback(client, image: Image.Image, prompt: str, preferred_model: str):
+    models_to_try = [preferred_model] + [m for m in FREE_TIER_MODELS if m != preferred_model]
+    last_error = None
+    for model_name in models_to_try:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[image, prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=Verdict,
+                    temperature=0.1,
+                ),
+            )
+            return Verdict.model_validate_json(response.text), model_name
+        except Exception as err:
+            last_error = err
+            continue
+    raise last_error
+
 # ==========================================
 # PAGE 1: AUTHENTICATION PAGE
 # ==========================================
@@ -359,8 +387,8 @@ if st.session_state.page == "auth":
         '<div class="glass-card">'
         '<div class="card-label">Step 1 of 2 // API Key Authentication</div>'
         '<div style="font-size: 0.92rem; color: #CBD5E1; line-height: 1.5;">'
-        'Connect your personal Google Gemini API key to unlock the forensic workspace. '
-        'Your key stays strictly in memory for this session and is never saved to disk.'
+        'Paste your personal Google Gemini API key (<code>AIza...</code>) to unlock the forensic workspace. '
+        'Your key stays strictly in memory for this session and is never stored.'
         '</div>'
         '</div>',
         unsafe_allow_html=True,
@@ -369,27 +397,21 @@ if st.session_state.page == "auth":
     key_input = st.text_input(
         "Gemini API Key",
         type="password",
-        placeholder="Paste your Gemini API Key (AIza... or AQ...)",
+        placeholder="Paste your Gemini API Key (AIza...)",
         label_visibility="collapsed",
-    ).strip()
+    ).strip().strip('"').strip("'")
 
     if st.button("Authenticate & Enter Studio →", type="primary", use_container_width=True):
         if not key_input:
             st.warning("Please paste your Gemini API key before continuing.")
+        elif not (key_input.startswith("AIza") or key_input.startswith("AQ.")):
+            st.error("Invalid key format. A valid Gemini API key starts with 'AIza' (from Google AI Studio).")
+        elif len(key_input) < 25:
+            st.error("That API key looks incomplete. Please copy the entire key from Google AI Studio.")
         else:
-            with st.spinner("Verifying Gemini API key..."):
-                try:
-                    test_client = get_gemini_client(key_input)
-                    test_client.models.generate_content(
-                        model="gemini-2.0-flash",
-                        contents="Reply with OK",
-                        config=types.GenerateContentConfig(max_output_tokens=5),
-                    )
-                    st.session_state.api_key = key_input
-                    st.session_state.page = "scanner"
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Authentication failed — please check that your key is valid. Details: {e}")
+            st.session_state.api_key = key_input
+            st.session_state.page = "scanner"
+            st.rerun()
 
     st.markdown(
         '<div class="feature-grid">'
@@ -410,7 +432,7 @@ if st.session_state.page == "auth":
         '</div>'
         '</div>'
         '<p style="text-align:left; margin-top: 1.15rem; font-size: 0.85rem; color: #9AA0A6;">'
-        'Don\'t have a key yet? Get one free at '
+        'Need a free API key? Create one at '
         '<a href="https://aistudio.google.com/apikey" target="_blank" style="color: #9B72CB; text-decoration: none; font-weight: 600;">'
         'Google AI Studio &rarr;'
         '</a>'
@@ -448,6 +470,13 @@ elif st.session_state.page == "scanner":
         unsafe_allow_html=True,
     )
 
+    st.session_state.active_model = st.selectbox(
+        "Forensic Engine Model",
+        options=FREE_TIER_MODELS,
+        index=FREE_TIER_MODELS.index(st.session_state.active_model),
+        help="Automatically falls back across free-tier models if one hits a quota or permission limit.",
+    )
+
     uploaded_file = st.file_uploader(
         "Upload image",
         type=["jpg", "jpeg", "png", "webp"],
@@ -476,16 +505,9 @@ elif st.session_state.page == "scanner":
                         "portrait blur, color filters, or social media compression. Only mark "
                         "is_ai_generated as true if there are genuine synthetic generation or deepfake artifacts."
                     )
-                    response = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=[image, prompt],
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json",
-                            response_schema=Verdict,
-                            temperature=0.1,
-                        ),
+                    result, used_model = analyze_with_fallback(
+                        client, image, prompt, st.session_state.active_model
                     )
-                    result = Verdict.model_validate_json(response.text)
 
                     if result.is_ai_generated:
                         ring_svg = render_confidence_ring(result.confidence, "#D96570")
@@ -493,7 +515,7 @@ elif st.session_state.page == "scanner":
                             f'<div class="verdict-card verdict-ai">'
                             f'<div>'
                             f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#FCA5A5; letter-spacing:0.08em;">'
-                            f'FORENSIC VERDICT // SYNTHETIC OR DEEPFAKE DETECTED'
+                            f'FORENSIC VERDICT // SYNTHETIC OR DEEPFAKE DETECTED ({used_model})'
                             f'</div>'
                             f'<div style="font-size:1.55rem; font-weight:700; color:#FEF2F2; margin:0.2rem 0;">'
                             f'AI-GENERATED'
@@ -512,7 +534,7 @@ elif st.session_state.page == "scanner":
                             f'<div class="verdict-card verdict-real">'
                             f'<div>'
                             f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#93C5FD; letter-spacing:0.08em;">'
-                            f'FORENSIC VERDICT // ORGANIC CAPTURE'
+                            f'FORENSIC VERDICT // ORGANIC CAPTURE ({used_model})'
                             f'</div>'
                             f'<div style="font-size:1.55rem; font-weight:700; color:#EFF6FF; margin:0.2rem 0;">'
                             f'NOT AI-GENERATED'
@@ -526,4 +548,12 @@ elif st.session_state.page == "scanner":
                             unsafe_allow_html=True,
                         )
                 except Exception as e:
-                    st.error(f"Scan failed — please verify your key quota or try another image. Details: {e}")
+                    error_msg = str(e)
+                    if "BILLING_DISABLED" in error_msg or "403" in error_msg:
+                        st.error(
+                            "Google rejected this API key with 403 PERMISSION_DENIED. "
+                            "Make sure you use a standard AI Studio key starting with 'AIza' (not a Vertex AI 'AQ.' key) "
+                            "and that the Generative Language API is enabled on that project."
+                        )
+                    else:
+                        st.error(f"Scan failed: {e}")
