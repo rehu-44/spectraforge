@@ -1,8 +1,8 @@
 import base64
 from io import BytesIO
 import streamlit as st
-from PIL import Image
-from pydantic import BaseModel
+from PIL import Image, ExifTags
+from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
@@ -263,6 +263,33 @@ div.stButton > button[kind="secondary"]:hover {
     box-shadow: 0 12px 35px rgba(66, 133, 244, 0.2);
 }
 
+/* Breakdown Grid */
+.breakdown-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+    margin-top: 0.9rem;
+}
+.breakdown-box {
+    background: rgba(22, 26, 38, 0.75);
+    border: 1px solid rgba(155, 114, 203, 0.22);
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+}
+.breakdown-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #93C5FD;
+    margin-bottom: 0.3rem;
+}
+.breakdown-text {
+    font-size: 0.82rem;
+    color: #E2E8F0;
+    line-height: 1.4;
+}
+
 /* Feature Grid */
 .feature-grid {
     display: grid;
@@ -333,13 +360,57 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-class Verdict(BaseModel):
-    is_ai_generated: bool
-    confidence: int
+# 5. Chain-of-Thought Forensic Schema (Forces step-by-step analysis BEFORE boolean verdict)
+class ForensicVerdict(BaseModel):
+    lighting_and_shadows: str = Field(
+        description="Analyze light direction, specular eye reflections (catchlights), and shadow consistency."
+    )
+    anatomy_and_structure: str = Field(
+        description="Inspect hands, fingers, teeth, ears, jewelry symmetry, glasses frames, and hairline transitions."
+    )
+    texture_and_sensor_noise: str = Field(
+        description="Evaluate skin pores, fabric weave, natural camera ISO grain vs. waxy diffusion smoothing."
+    )
+    background_and_text: str = Field(
+        description="Check background geometry, straight lines, reflections, and legibility of any small text/logos."
+    )
+    forensic_summary: str = Field(
+        description="Concise 1-2 sentence explanation justifying the final verdict based on the observations above."
+    )
+    is_ai_generated: bool = Field(
+        description="True ONLY if clear synthetic generation, deepfake face-swap, or diffusion artifacts are present. False for authentic camera photos (even with filters, makeup, or social media compression)."
+    )
+    confidence: int = Field(
+        description="Confidence score from 50 to 99 based on strength of visual evidence."
+    )
+
+SYSTEM_INSTRUCTION = """You are an elite digital media forensic investigator specializing in detecting AI-generated imagery (Midjourney, Flux, Stable Diffusion, DALL-E, Imagen, Sora) and deepfake face-swaps.
+
+Follow a strict forensic methodology:
+1. Examine specular highlights in both eyes (catchlights must match the environment's light sources).
+2. Inspect anatomical edge cases: finger joints, fingernails, ear cartilage folds, teeth alignment, hair strands merging into skin/background, and eyeglasses/earrings symmetry.
+3. Distinguish real camera optical artifacts (motion blur, low-light ISO noise, smartphone HDR, portrait mode bokeh, JPEG compression, beauty filters) from true generative synthesis (painterly micro-textures, impossible geometry, garbled background text, asymmetrical clothing seams, blended boundaries around a swapped face).
+4. Never guess randomly. Complete all four visual inspection fields carefully before deciding is_ai_generated."""
+
+def extract_exif_summary(img: Image.Image) -> str:
+    try:
+        exif_data = img.getexif()
+        if not exif_data:
+            return "No EXIF hardware metadata present (common in social media downloads and AI images)."
+        relevant_tags = {}
+        for tag_id, value in exif_data.items():
+            tag_name = ExifTags.TAGS.get(tag_id, str(tag_id))
+            if tag_name in {"Make", "Model", "Software", "DateTimeOriginal", "LensModel", "ISOSpeedRatings", "ExposureTime", "FNumber"}:
+                relevant_tags[tag_name] = str(value)[:80]
+        if not relevant_tags:
+            return "Minimal EXIF tags present; no camera hardware signature found."
+        return "EXIF Metadata Found: " + ", ".join(f"{k}={v}" for k, v in relevant_tags.items())
+    except Exception:
+        return "EXIF metadata unreadable."
 
 def image_to_base64(img: Image.Image) -> str:
     buffered = BytesIO()
-    img.convert("RGB").save(buffered, format="JPEG", quality=90)
+    img.convert("RGB").save(buffered, format="JPEG", quality=92)
     return base64.b64encode(buffered.getvalue()).decode()
 
 def render_confidence_ring(confidence: int, color: str) -> str:
@@ -357,21 +428,29 @@ def render_confidence_ring(confidence: int, color: str) -> str:
         f'</svg>'
     )
 
-def analyze_with_fallback(client, image: Image.Image, prompt: str, preferred_model: str):
+def analyze_with_fallback(client, raw_bytes: bytes, mime_type: str, exif_summary: str, preferred_model: str):
     models_to_try = [preferred_model] + [m for m in FREE_TIER_MODELS if m != preferred_model]
     last_error = None
+    image_part = types.Part.from_bytes(data=raw_bytes, mime_type=mime_type)
+    prompt = (
+        f"Perform a pixel-level forensic audit on the attached image.\n"
+        f"File Metadata Context: {exif_summary}\n"
+        f"Inspect lighting, anatomy, sensor noise/texture, and background/text before issuing your verdict."
+    )
     for model_name in models_to_try:
         try:
             response = client.models.generate_content(
                 model=model_name,
-                contents=[image, prompt],
+                contents=[image_part, prompt],
                 config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
                     response_mime_type="application/json",
-                    response_schema=Verdict,
-                    temperature=0.1,
+                    response_schema=ForensicVerdict,
+                    temperature=0.0,
+                    media_resolution="MEDIA_RESOLUTION_HIGH",
                 ),
             )
-            return Verdict.model_validate_json(response.text), model_name
+            return ForensicVerdict.model_validate_json(response.text), model_name
         except Exception as err:
             last_error = err
             continue
@@ -426,7 +505,7 @@ if st.session_state.page == "auth":
         '<div class="feature-item">'
         '<div style="font-size: 1.25rem;">✦</div>'
         '<h4>Gemini Forensics</h4>'
-        '<p>Pixel &amp; lighting physics reasoning</p>'
+        '<p>High-res pixel &amp; EXIF reasoning</p>'
         '</div>'
         '</div>'
         '<p style="text-align:left; margin-top: 1.15rem; font-size: 0.85rem; color: #9AA0A6;">'
@@ -453,97 +532,4 @@ elif st.session_state.page == "scanner":
             unsafe_allow_html=True,
         )
     with col_btn:
-        if st.button("← Change Key", type="secondary", use_container_width=True):
-            st.session_state.api_key = ""
-            st.session_state.page = "auth"
-            st.rerun()
-
-    st.markdown(
-        '<div class="glass-card">'
-        '<div class="card-label">Step 2 of 2 // Media Forensic Inspection</div>'
-        '<div style="font-size: 0.9rem; color: #CBD5E1;">'
-        'Upload an image (JPG, PNG, or WEBP) to inspect for deepfake manipulation or synthetic generation.'
-        '</div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-
-    st.session_state.active_model = st.selectbox(
-        "Forensic Engine Model",
-        options=FREE_TIER_MODELS,
-        index=FREE_TIER_MODELS.index(st.session_state.active_model),
-        help="Automatically falls back across free-tier models if one hits a quota or permission limit.",
-    )
-
-    uploaded_file = st.file_uploader(
-        "Upload image",
-        type=["jpg", "jpeg", "png", "webp"],
-        label_visibility="collapsed",
-    )
-
-    if uploaded_file is not None:
-        image = Image.open(uploaded_file)
-        img_b64 = image_to_base64(image)
-
-        st.markdown(
-            f'<div class="preview-frame">'
-            f'<img src="data:image/jpeg;base64,{img_b64}" alt="Target Media"/>'
-            f'<div class="scan-overlay"></div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
-        if st.button("Run Forensic Scan", type="primary", use_container_width=True):
-            with st.spinner("Scanning facial geometry, frequency patterns, and lighting physics..."):
-                try:
-                    client = get_gemini_client(st.session_state.api_key)
-                    prompt = (
-                        "Analyze this image to determine if it is AI-generated or a real camera photo. "
-                        "Do NOT flag an image as AI-generated merely because it has beauty smoothing, "
-                        "portrait blur, color filters, or social media compression. Only mark "
-                        "is_ai_generated as true if there are genuine synthetic generation or deepfake artifacts."
-                    )
-                    result, used_model = analyze_with_fallback(
-                        client, image, prompt, st.session_state.active_model
-                    )
-
-                    if result.is_ai_generated:
-                        ring_svg = render_confidence_ring(result.confidence, "#D96570")
-                        st.markdown(
-                            f'<div class="verdict-card verdict-ai">'
-                            f'<div>'
-                            f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#FCA5A5; letter-spacing:0.08em;">'
-                            f'FORENSIC VERDICT // SYNTHETIC OR DEEPFAKE DETECTED ({used_model})'
-                            f'</div>'
-                            f'<div style="font-size:1.55rem; font-weight:700; color:#FEF2F2; margin:0.2rem 0;">'
-                            f'AI-GENERATED'
-                            f'</div>'
-                            f'<div style="font-size:0.86rem; color:#CBD5E1;">'
-                            f'Structural or textural anomalies consistent with generative synthesis were identified.'
-                            f'</div>'
-                            f'</div>'
-                            f'<div>{ring_svg}</div>'
-                            f'</div>',
-                            unsafe_allow_html=True,
-                        )
-                    else:
-                        ring_svg = render_confidence_ring(result.confidence, "#4285F4")
-                        st.markdown(
-                            f'<div class="verdict-card verdict-real">'
-                            f'<div>'
-                            f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#93C5FD; letter-spacing:0.08em;">'
-                            f'FORENSIC VERDICT // ORGANIC CAPTURE ({used_model})'
-                            f'</div>'
-                            f'<div style="font-size:1.55rem; font-weight:700; color:#EFF6FF; margin:0.2rem 0;">'
-                            f'NOT AI-GENERATED'
-                            f'</div>'
-                            f'<div style="font-size:0.86rem; color:#CBD5E1;">'
-                            f'No synthetic generation or deepfake artifacts detected; consistent with authentic photography.'
-                            f'</div>'
-                            f'</div>'
-                            f'<div>{ring_svg}</div>'
-                            f'</div>',
-                            unsafe_allow_html=True,
-                        )
-                except Exception as e:
-                    st.error(f"Scan failed: {e}")
+        if st.button("← Change Key
