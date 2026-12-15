@@ -29,8 +29,6 @@ FREE_TIER_MODELS = [
 
 def get_gemini_client(key: str):
     clean_key = key.strip().strip('"').strip("'")
-    if clean_key.startswith("AQ."):
-        return genai.Client(vertexai=True, api_key=clean_key)
     return genai.Client(api_key=clean_key)
 
 # 3. Gemini-Inspired Iridescent CSS & Smooth Page Transitions
@@ -387,7 +385,7 @@ if st.session_state.page == "auth":
         '<div class="glass-card">'
         '<div class="card-label">Step 1 of 2 // API Key Authentication</div>'
         '<div style="font-size: 0.92rem; color: #CBD5E1; line-height: 1.5;">'
-        'Paste your personal Google Gemini API key (<code>AIza...</code>) to unlock the forensic workspace. '
+        'Paste your personal Google Gemini API key (<code>AQ...</code>) from Google AI Studio to unlock the forensic workspace. '
         'Your key stays strictly in memory for this session and is never stored.'
         '</div>'
         '</div>',
@@ -397,15 +395,15 @@ if st.session_state.page == "auth":
     key_input = st.text_input(
         "Gemini API Key",
         type="password",
-        placeholder="Paste your Gemini API Key (AIza...)",
+        placeholder="Paste your Gemini API Key (AQ...)",
         label_visibility="collapsed",
     ).strip().strip('"').strip("'")
 
     if st.button("Authenticate & Enter Studio →", type="primary", use_container_width=True):
         if not key_input:
             st.warning("Please paste your Gemini API key before continuing.")
-        elif not (key_input.startswith("AIza") or key_input.startswith("AQ.")):
-            st.error("Invalid key format. A valid Gemini API key starts with 'AIza' (from Google AI Studio).")
+        elif not (key_input.startswith("AQ.") or key_input.startswith("AIza")):
+            st.error("Invalid key format. Paste a valid Gemini API key from Google AI Studio.")
         elif len(key_input) < 25:
             st.error("That API key looks incomplete. Please copy the entire key from Google AI Studio.")
         else:
@@ -548,12 +546,4 @@ elif st.session_state.page == "scanner":
                             unsafe_allow_html=True,
                         )
                 except Exception as e:
-                    error_msg = str(e)
-                    if "BILLING_DISABLED" in error_msg or "403" in error_msg:
-                        st.error(
-                            "Google rejected this API key with 403 PERMISSION_DENIED. "
-                            "Make sure you use a standard AI Studio key starting with 'AIza' (not a Vertex AI 'AQ.' key) "
-                            "and that the Generative Language API is enabled on that project."
-                        )
-                    else:
-                        st.error(f"Scan failed: {e}")
+                    st.error(f"Scan failed: {e}")
