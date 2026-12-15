@@ -404,23 +404,10 @@ if uploaded_file is not None:
                 else:
                     ring_svg = render_confidence_ring(result.confidence, "#34D399")
                     st.markdown(
-                        f"""
-                        <div class="verdict-card verdict-real">
-                            <div>
-                                <div style="font-family:'JetBrains Mono',monospace; font-size:0.75rem; color:#6EE7B7; letter-spacing:0.08em;">
-                                    FORENSIC VERDICT // ORGANIC CAPTURE
-                                </div>
-                                <div style="font-size:1.55rem; font-weight:700; color:#ECFDF5; margin:0.2rem 0;">
-                                    NOT AI-GENERATED
-                                </div>
-                                <div style="font-size:0.86rem; color:#CBD5E1;">
-                                    No synthetic generation artifacts detected; consistent with authentic photography.
-                                </div>
-                            </div>
-                            <div>{ring_svg}</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-            except Exception as e:
-                st.error(f"Scan failed — please check that your API key is valid and active. Details: {e}")
+    f'<div class="hero-wrapper">{HERO_SVG}'
+    '<div><span class="hero-badge">Multimodal Forensic Engine</span></div>'
+    '<h1 class="hero-title">Spectraforge</h1>'
+    '<p class="hero-subtitle">Inspect images for synthetic diffusion patterns, lighting inconsistencies, and generative artifacts using your own Gemini API key.</p>'
+    '</div>',
+    unsafe_allow_html=True,
+)
