@@ -381,7 +381,7 @@ if st.session_state.page == "auth":
                 try:
                     test_client = get_gemini_client(key_input)
                     test_client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model="gemini-2.0-flash",
                         contents="Reply with OK",
                         config=types.GenerateContentConfig(max_output_tokens=5),
                     )
